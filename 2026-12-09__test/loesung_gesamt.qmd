@@ -1,0 +1,225 @@
+---
+title: "Praxistest 9.12.2026 – Gesamtlösung (Hausübung 16.12.)"
+subtitle: "PMM 5AHWIT – Chi-Quadrat-Test: Bäckerei und Studierende"
+format:
+  html:
+    toc: true
+    embed-resources: true
+execute:
+  warning: false
+  message: false
+---
+
+```{r setup}
+library(tidyverse)
+```
+
+# Aufgabe 1 – Teiglinge in der Bäckerei
+
+Sollgewicht **80 g**, Toleranz **± 1,5 g** → in Ordnung zwischen 78,5 g und 81,5 g.
+
+## Einlesen
+
+Die Datei hat `;` als Trennzeichen und `,` als Dezimalzeichen → `read_csv2()`.
+Mit `read_csv()` oder `read_delim(delim = ";")` würde R „79,3" ohne Fehlermeldung
+als 793 lesen.
+
+```{r einlesen}
+teiglinge <- read_csv2("daten/teiglinge.csv")
+head(teiglinge)          # erste Gewichte: 79.3, 79.3, 79.9, 79.8 -> stimmt mit der Datei
+summary(teiglinge$gewicht_g)   # 8 NA = die acht nicht notierten Gewichte
+```
+
+## Spalte `is_ok`
+
+```{r is_ok}
+teiglinge <- teiglinge |>
+  mutate(is_ok = if_else(is.na(gewicht_g), NA,
+                         if_else(abs(gewicht_g - 80) > 1.5,
+                                 "ausserhalb", "in_Toleranz")))
+
+count(teiglinge, is_ok)
+```
+
+## Kreuztabelle und Chi-Quadrat-Test
+
+```{r test}
+tab <- table(teiglinge$linie, teiglinge$is_ok)
+tab
+test <- chisq.test(tab)
+test
+```
+
+# Aufgabe 2 – Dieselbe Auswertung „von Hand"
+
+Die gleichen Schritte wie in `baeckerei.xlsx`, nur in R mit Grundrechenarten.
+
+```{r von-hand}
+beobachtet <- matrix(tab, nrow = 4, dimnames = dimnames(tab))
+
+zeilensumme  <- rowSums(beobachtet)
+spaltensumme <- colSums(beobachtet)
+gesamt       <- sum(beobachtet)
+
+# Schritt 1: beobachtet + Summen
+addmargins(beobachtet)
+
+# Schritt 2: erwartet = Zeilensumme * Spaltensumme / Gesamtzahl
+erwartet <- outer(zeilensumme, spaltensumme) / gesamt
+round(erwartet, 2)
+
+# Schritt 3: Abweichung = beobachtet - erwartet
+abweichung <- beobachtet - erwartet
+round(abweichung, 2)
+
+# Schritt 4: Zellbeitrag = Abweichung^2 / erwartet
+beitrag <- abweichung^2 / erwartet
+round(beitrag, 2)
+
+X2 <- sum(beitrag)
+df <- (nrow(beobachtet) - 1) * (ncol(beobachtet) - 1)
+p  <- pchisq(X2, df, lower.tail = FALSE)   # entspricht =CHIVERT(B32;B33)
+
+tibble(X2 = X2, df = df, p_Wert = p)
+```
+
+Excel und R stimmen überein: X² = 13,33, df = 3, p = 0,0040.
+
+# Aufgabe 3 – Wie X², df und p-Wert zusammenhängen
+
+## Versuch 1: gleiches X², anderes df
+
+```{r versuch1}
+tibble(df = c(1, 3, 6),
+       p_Wert = pchisq(X2, df, lower.tail = FALSE))
+```
+
+## Versuch 2: doppelte Fallzahl
+
+```{r versuch2}
+chisq.test(beobachtet * 2)
+prop.table(beobachtet, 1)       # Anteile vorher ...
+prop.table(beobachtet * 2, 1)   # ... und nachher: identisch
+```
+
+## Zweite Bäckerei mit X² = 2,1
+
+```{r versuch3c}
+qchisq(0.95, df = 3)                     # Grenzwert 7,81
+pchisq(2.1, df = 3, lower.tail = FALSE)  # p ≈ 0,55
+```
+
+## Antworten
+
+**3a** p-Wert bei df = 3: 0,0040; bei df = 1: 0,00026; bei df = 6: 0,038.
+X² bleibt 13,33, aber der p-Wert entsteht aus X² **und** df. df legt fest, an
+welcher Chi-Quadrat-Verteilung X² gemessen wird: Je mehr Freiheitsgrade, desto
+größere X²-Werte entstehen auch rein zufällig. Darum ist dasselbe X² bei df = 6
+weniger auffällig (größerer p-Wert) als bei df = 1.
+
+**3b** Bei verdoppelten Häufigkeiten ist X² = 26,66, also genau doppelt so groß.
+Die Backlinien unterscheiden sich dadurch nicht stärker: Die Anteile bleiben
+gleich (z. B. L4: 19 von 98 außerhalb), nur die Fallzahl ist gewachsen. X² wächst
+mit der Zahl der Fälle, auch wenn der Zusammenhang gleich stark bleibt.
+
+**3c** Bei 4 × 2 Zellen ist df = 3, der Grenzwert für p < 0,05 ist 7,81.
+X² = 2,1 liegt darunter, also p > 0,05 (genau ca. 0,55). H₀ wird beibehalten:
+Es gibt keinen Beleg, dass sich die vier Linien im Anteil „ausserhalb"
+unterscheiden. Bewiesen ist damit aber **nicht**, dass alle Linien gleich gut sind.
+
+**3d** Nein. X² ist kein Maß für die Stärke des Zusammenhangs. Es wird größer
+durch (1) die **Fallzahl** – rund 362 000 statt 392 Fälle – und (2) die **Zahl
+der Zellen** – 10 × 6 = 60 Zellen (df = 45) statt 4 × 2 = 8 Zellen (df = 3), über
+die summiert wird. Die beiden X²-Werte sind daher nicht direkt vergleichbar.
+
+# Aufgabe 4 – Studierende in Österreich
+
+Der Code entspricht dem vorgegebenen Skript `studierende.R`.
+
+```{r studierende-einlesen}
+studierende <- read_csv("daten/studierende.csv", na = ":")
+
+sauber <- studierende |>
+  filter(!is.na(anzahl), anzahl > 0)
+
+breit <- sauber |>
+  pivot_wider(names_from = c(abschluss, geschlecht), values_from = anzahl)
+```
+
+## 1. Kreuztabelle
+
+```{r kreuztabelle}
+knitr::kable(breit, format.args = list(big.mark = " "))
+```
+
+## 2. Chi-Quadrat-Test
+
+```{r studierende-test}
+test_st <- chisq.test(select(breit, -fach))
+test_st
+sum(select(breit, -fach))   # Gesamtzahl Studierende
+```
+
+## 3. Frauenanteil in Prozent
+
+```{r frauenanteil}
+anteile <- breit |>
+  mutate(
+    Bachelor = round(100 * Bachelor_weiblich / (Bachelor_weiblich + `Bachelor_männlich`), 1),
+    Master   = round(100 * Master_weiblich   / (Master_weiblich   + `Master_männlich`),   1),
+    Doktorat = round(100 * Doktorat_weiblich / (Doktorat_weiblich + `Doktorat_männlich`), 1)) |>
+  select(fach, Bachelor, Master, Doktorat)
+
+knitr::kable(anteile)
+```
+
+## 4. Abweichungen (residuen)
+
+```{r residuen}
+residuen <- round(test_st$residuals, 1)
+rownames(residuen) <- breit$fach
+knitr::kable(residuen)
+```
+
+Die fünf Zellen mit der größten Abweichung (dem Betrag nach):
+
+```{r top-residuen}
+as_tibble(residuen, rownames = "fach") |>
+  pivot_longer(-fach, names_to = "spalte", values_to = "residuum") |>
+  arrange(desc(abs(residuum))) |>
+  mutate(richtung = if_else(residuum > 0, "mehr als erwartet", "weniger als erwartet")) |>
+  head(5) |>
+  knitr::kable()
+```
+
+## Antworten
+
+**4a** Den höchsten Frauenanteil im Bachelor hat **Gesundheit und Soziales mit
+76,9 %**, den niedrigsten **Informatik und Kommunikation mit 20,4 %**.
+
+**4b**
+
+1. Informatik und Kommunikation, Bachelor_männlich: **+79,9** → deutlich mehr
+   Studierende beobachtet als erwartet.
+2. Pädagogik, Bachelor_weiblich: **+69,4** → mehr beobachtet als erwartet.
+3. Technik und Ingenieurwesen, Bachelor_männlich: **+69,4** → mehr beobachtet
+   als erwartet.
+
+(Größte negative Abweichung: Gesundheit und Soziales, Bachelor_männlich:
+−56,5 → weniger beobachtet als erwartet.)
+
+**4c** Im Bachelor sind Pädagogik (+69,4), Kunst und Geisteswissenschaften
+(+30,9) und Gesundheit und Soziales (+19,7) stärker von Frauen besetzt als
+erwartet, Informatik (+79,9) und Technik (+69,4) stärker von Männern. Im Master
+bleibt das Muster ähnlich (z. B. Informatik Master_weiblich −49,3, Technik
+Master_weiblich −52,3). Vom Bachelor zum Doktorat sinkt der Frauenanteil in den
+meisten Fächern, z. B. Kunst und Geisteswissenschaften von 65,7 % auf 55,3 % oder
+Naturwissenschaften von 52,5 % auf 40,5 %. Ausnahmen sind Land- und
+Forstwirtschaft (47,0 % → 60,1 %) und Pädagogik (70,5 % → 75,4 %).
+
+**4d** Mögliche Erklärungen: (1) Rollenbilder und Interessen, die schon in der
+Schule geprägt werden (Technik/Informatik gelten oft als „Männerfächer");
+(2) fehlende Vorbilder und unterschiedliche Berufswünsche bzw. Karrierewege,
+etwa in der Wissenschaft (Doktorat). Der Chi-Quadrat-Test zeigt nur, **dass**
+Fachrichtung und Geschlecht/Abschluss zusammenhängen – über die **Ursachen** sagt
+er nichts aus.
